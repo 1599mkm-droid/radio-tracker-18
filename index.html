@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>מעקב מכשירי קשר</title>
+<style>
+body{margin:0;font-family:system-ui,Arial,sans-serif;background:#0f172a;color:#f8fafc;padding:12px}
+.top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px}
+select,button,input{padding:8px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#f8fafc;font-size:14px}
+button{cursor:pointer;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:10px;margin-bottom:18px}
+.card{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;justify-content:space-between;align-items:center}
+.tag{font-size:12px;padding:2px 7px;border-radius:999px;font-weight:700}
+.charging{background:#14532d;color:#bbf7d0}
+.in_use{background:#1e3a8a;color:#bfdbfe}
+.fault{background:#7f1d1d;color:#fecaca}
+.small{font-size:12px;color:#cbd5e1}
+.btns{display:flex;gap:4px;flex-wrap:wrap}
+.btns button{flex:1;padding:6px;font-size:12px}
+table{width:100%;border-collapse:collapse;background:#1e293b;border-radius:10px;overflow:hidden;font-size:12px}
+th,td{padding:7px;border-bottom:1px solid #334155;text-align:right}
+</style>
+</head>
+<body>
+<div class="top">
+<strong>מכשירי קשר (18)</strong>
+<div>
+<select id="userSel"></select>
+<button onclick="addUser()">+ עובד</button>
+<button onclick="exportCSV()">CSV</button>
+<button onclick="resetAll()">איפוס</button>
+</div>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<h3>יומן אחרון</h3>
+<table>
+<thead><tr><th>זמן</th><th>#</th><th>פעולה</th><th>עובד</th><th>הערה</th></tr></thead>
+<tbody id="log"></tbody>
+</table>
+
+<script>
+const KEY = "radio_min_v1";
+const defUsers = ["דני", "נועה", "עומר", "מיכל", "יוסי", "שירה"];
+let db = JSON.parse(localStorage.getItem(KEY) || "null") || {
+users: defUsers,
+user: defUsers[0],
+radios: Array.from({ length: 18 }, (_, i) => ({
+id: String(i + 1).padStart(2, "0"),
+st: "charging",
+holder: "",
+mic: true,
+clip: true,
+note: ""
+})),
+logs: []
+};
+
+function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
+function now() { return new Date().toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" }); }
+function label(st) { return st === "charging" ? "בטעינה" : st === "in_use" ? "בשימוש" : "תקול/הערה"; }
+
+function addLog(id, action, user, note) {
+db.logs.unshift({ t: now(), id, action, user, note });
+db.logs = db.logs.slice(0, 80);
+}
+
+function takeRadio(id) {
+const r = db.radios.find(x => x.id === id);
+r.st = "in_use"; r.holder = db.user;
+addLog(id, "לקיחה", db.user, r.note);
+save(); render();
+}
+
+function transferRadio(id) {
+const to = prompt("להעביר אל (שם עובד):", db.users.find(u => u !== db.user) || "");
+if (!to || !to.trim()) return;
+const name = to.trim();
+if (!db.users.includes(name)) db.users.push(name);
+const r = db.radios.find(x => x.id === id);
+r.st = "in_use"; r.holder = name;
+addLog(id, "העברה", name, "מ-" + db.user);
+save(); render();
+}
+
+function returnRadio(id) {
+const r = db.radios.find(x => x.id === id);
+const mic = confirm("מע"ד תקין? (ביטול = תקול/חסר)");
+const clip = confirm("קליפס תקין? (ביטול = תקול/חסר)");
+const note = prompt("הערה / תקלה (אופציונלי):", r.note || "") || "";
+r.mic = mic; r.clip = clip; r.note = note.trim(); r.holder = "";
+r.st = (!mic || !clip || r.note) ? "fault" : "charging";
+addLog(id, "החזרה", db.user, ${mic ? "מע"ד✓" : "מע"ד✗"} ${clip ? "קליפס✓" : "קליפס✗"} ${r.note}`);
+save(); render();
+}
+
+function addUser() {
+const name = prompt("שם עובד חדש:");
+if (!name || !name.trim()) return;
+const n = name.trim();
+if (!db.users.includes(n)) db.users.push(n);
+db.user = n; save(); render();
+}
+
+function resetAll() {
+if (!confirm("לאפס הכל?")) return;
+localStorage.removeItem(KEY);
+location.reload();
+}
+
+function exportCSV() {
+const rows = [["זמן", "מכשיר", "פעולה", "עובד", "הערה"], ...db.logs.map(x => [x.t, x.id, x.action, x.user, x.note])];
+const csv = "\uFEFF" + rows.map(r => r.map(c => "${String(c || "").replace(/"/g, '""')}"`).join(",")).join("\n");
+const a = document.createElement("a");
+a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+a.download = "radios.csv"; a.click();
+}
+
+function render() {
+const sel = document.getElementById("userSel");
+sel.innerHTML = db.users.map(u => <option ${u === db.user ? "selected" : ""}>${u}&lt;/option>).join("");
+sel.onchange = () => { db.user = sel.value; save(); };
+
+document.getElementById("grid").innerHTML = db.radios.map(r => &lt;div class="card"&gt; &lt;div class="row"&gt;&lt;strong&gt;#${r.id}</strong><span class="tag ${r.st}"&gt;${label(r.st)}</span></div>
+<div class="small">${r.holder ? "אצל: " + r.holder : "בעמדת טעינה"}&lt;/div&gt; &lt;div class="small"&gt;${r.mic ? "מע"ד✓" : "מע"ד✗"} · ${r.clip ? "קליפס✓" : "קליפס✗"}&lt;/div&gt; ${r.note ? <div class="small" style="color:#fca5a5"&gt;${r.note}</div>: ""} &lt;div class="btns"&gt; &lt;button onclick="takeRadio('${r.id}')">לקיחה</button>
+<button onclick="transferRadio('${r.id}')"&gt;העברה&lt;/button&gt; &lt;button onclick="returnRadio('${r.id}')">החזרה</button>
+</div>
+</div>
+`).join("");
+
+document.getElementById("log").innerHTML = db.logs.map(x =>
+<tr&gt;&lt;td&gt;${x.t}</td><td>#{x.action}</td><td>{x.note || "-"}</td></tr>`
+).join("");
+}
+
+render();
+</script>
+</body>
+</html>
